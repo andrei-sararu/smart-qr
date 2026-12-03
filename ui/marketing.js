@@ -23,6 +23,13 @@ function marketingFooter(){return `<div class="site-footer"><div><a class="brand
 demo=function(){const v=venues[lab.venue];return `<div class="wrap"><section class="marketing-section no-bottom">${intro('Explore before you sign up.','Take a seat. Try the product.','These are illustrative examples, separate from live restaurant accounts. No real staff are contacted.')}<div class="example-crumb">${Object.entries(venues).map(([key,value])=>`<button class="btn small ${lab.venue===key?'active':''}" onclick="openExample('${key}')">${value.kind.split(' & ')[0]}</button>`).join('')}</div><div class="lab-frame" id="product-lab">${labHtml()}</div><h2 style="margin-top:45px">${v.name} · sample menu</h2><p class="muted">Example dishes and prices, not an operating venue. Translated risotto text above demonstrates the language feature.</p><div class="example-menu-list">${v.items.map(d=>`<article class="dish"><div><h3>${esc(d.name)}</h3><p>${esc(d.desc)}</p><p class="fine">Allergens: ${esc(d.allergens)}</p><b>€${d.price.toFixed(2)}</b></div><img src="${d.image}" alt="Illustrative dish"></article>`).join('')}</div><div class="actions"><button class="btn primary" onclick="onboard()">Create your own restaurant →</button><button class="btn" onclick="navTo('pricing')">Compare plans</button></div></section>${marketingFooter()}</div>`};
 function helpContent(){
   const topics=[
+    ['launch','Launch your restaurant',[
+      'Watch the <a href="/#demo">restaurant demo</a> to see what guests and staff do at the table. Then <a href="/#dashboard">open the restaurant workspace</a>, create an account or sign in with your email, then create your location.',
+      'Decide how the location will use Cotiso QR. Free covers a published QR menu. Menu Pro adds branding, and Service adds waiter calls, dish lists, bill requests and access for staff. Try Service for 14 days without a card or <a href="/#help?topic=billing">set up a paid subscription and company invoices</a> when checkout is available.',
+      'Set the menu language and currency, <a href="/#help?topic=products">add dishes with variants and extras</a>, and <a href="/#help?topic=publish">preview and publish the menu</a>.',
+      '<a href="/#help?topic=tables">Configure tables and print their QR codes</a>. If you use Service, <a href="/#help?topic=team">invite your staff</a> and open the Service board on a second device.',
+      'Scan a table QR with a phone. Select a dish with an extra, send the list and confirm it on the staff board. Mark the order served, ask for the bill from the phone, then close the bill on the board after payment through your till.'
+    ]],
     ['start','Create your restaurant',[
       'Select <b>Log in</b> and sign in to your Smart QR account. Open the restaurant workspace and select <b>Create restaurant</b>.',
       'In <b>Settings</b>, set your restaurant name, original menu language and currency. Currency changes affect price formatting. Enter the prices you want to charge in that currency.'
@@ -70,6 +77,11 @@ function helpContent(){
       'Open the restaurant workspace and select <b>Add restaurant or location</b>. Enter a name that identifies the venue and branch.',
       'Use <b>Current restaurant or location</b> to switch menus, table codes, service boards and billing profiles. Additional locations start on Free.'
     ]],
+    ['billing','Pay, upgrade and download company invoices',[
+      'Select the relevant location and open <b>Subscription</b>. Choose a paid plan, billing currency and monthly or yearly billing.',
+      'Enter the company legal name and billing address, then continue to Stripe and enter a VAT ID if applicable. After payment, return to Subscription and check the plan once Stripe confirms the payment.',
+      'If the location already has a paid plan, use <b>Manage subscription</b> to see the plan changes available in the Stripe portal. Return to <b>Subscription invoices</b> to open or download issued invoices.'
+    ]],
     ['account','Manage your plan and export data',[
       'Open <b>Subscription</b> for your current plan, trial status and billing profile. When paid checkout is available, use this area to choose a plan, view invoices or manage a subscription.',
       'Open <b>Settings → Export restaurant data</b> to download your workspace data. Use <b>Sign out</b> on shared devices.'
@@ -77,8 +89,8 @@ function helpContent(){
   ];
   const requested=new URLSearchParams(location.hash.split('?')[1]).get('topic');
   const [selected,title,steps]=topics.find(([id])=>id===requested)||topics[0];
-  return `<h1>Smart QR user guide</h1><p>Choose a task and open each step as you go.</p>
-    <div class="actions"><a class="btn primary" href="/#dashboard">Open restaurant workspace</a><a class="btn" href="/#demo">Practice a table order</a><a class="btn" href="/#platform-guide">Cotiso QR guide</a></div>
+  return `<h1>Cotiso QR restaurant guide</h1><p>Follow the launch guide from account setup to your first table service.</p>
+    <div class="actions"><a class="btn primary" href="/#dashboard">Open restaurant workspace</a><a class="btn" href="/#demo">Watch the restaurant demo</a><a class="btn" href="/#platform-guide">Cotiso QR guide</a></div>
     <nav class="actions" aria-label="Guide topics">${topics.map(([id,label])=>`<a class="btn small ${selected===id?'primary':''}" ${selected===id?'aria-current="page"':''} href="/#help?topic=${id}">${label}</a>`).join('')}</nav>
     <section class="cotiso-guide-steps" id="guide-${selected}" tabindex="-1"><h2>${title}</h2>${steps.map((step,index)=>`<details class="card" ${index===0?'open':''}><summary><span>${index+1}</span> Step ${index+1}</summary><p>${step}</p></details>`).join('')}</section>`;
 

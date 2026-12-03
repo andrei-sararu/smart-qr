@@ -1,3 +1,5 @@
+const pendingGuestRequests=new Set();
+let guestRequestRevision=0;
 let invoiceList=null,invoiceError='',invoiceLoading=false;
 // Server-backed application. Browser storage is used only for local preferences.
 let session=null,restaurant=null,tables=[],guest=null,guestCalls=[],billingReady=false,emailVerificationReady=false,assistantReady=false,ready=false,busy=false,boardError='',lastPoll=0,publicLanguage='en';
@@ -41,9 +43,9 @@ async function workspace(refresh=true){const data=await api('workspace');applyRe
 if(view==='dashboard'&&tab==='service'&&typeof notifyServiceRequests==='function'&&typeof notificationsEnabled!=='undefined')notifyServiceRequests(state.calls);
 if(lastPoll&&soundOn&&(newCalls.length||overdue.length))beep();
 overdue.forEach(c=>overdueAlerted.add(c.id));state.calls.forEach(c=>seenRequests.add(c.id));lastPoll=Date.now();boardError='';if(refresh&&view==='dashboard'&&!document.hidden)render()}
-async function loadGuest(){const q=new URLSearchParams(location.search),slug=q.get('r'),token=q.get('t');if(!slug)throw Error('No restaurant was selected. Open a menu link or try the example menu.');const data=await api('public/'+encodeURIComponent(slug)+(token?'?table='+encodeURIComponent(token):''));const first=!guest;guest=data.restaurant;guestCalls=data.requests;const available=new Set(guest.items.map(item=>item.id));for(const id of guestOrder.keys())if(!available.has(id.split("|")[0])){guestOrder.delete(id);configuredGuestLines.delete(id)}if(first){guestCategory=null;const preferred=read('smart-qr-menu-language:'+guest.slug,null)||navigator.language?.split('-')[0];publicLanguage=Object.hasOwn(LOCALES,preferred)?preferred:(guest.originalLanguage||'en');}return data}
+async function loadGuest(){const q=new URLSearchParams(location.search),slug=q.get('r'),token=q.get('t');if(!slug)throw Error('No restaurant was selected. Open a menu link or try the example menu.');const snapshot=guestRequestRevision;const data=await api('public/'+encodeURIComponent(slug)+(token?'?table='+encodeURIComponent(token):''));const first=!guest;if(!first&&(pendingGuestRequests.size||snapshot!==guestRequestRevision))return data;guest=data.restaurant;guestCalls=data.requests;const available=new Set(guest.items.map(item=>item.id));for(const id of guestOrder.keys())if(!available.has(id.split("|")[0])){guestOrder.delete(id);configuredGuestLines.delete(id)}if(first){guestCategory=null;const preferred=read('smart-qr-menu-language:'+guest.slug,null)||navigator.language?.split('-')[0];publicLanguage=Object.hasOwn(LOCALES,preferred)?preferred:(guest.originalLanguage||'en');}return data}
 route=async function(){clearInterval(pollTimer);view=location.hash.slice(1).split('?')[0]||'home';loadError='';if(!ready)return;render();try{if(view==='dashboard'&&session&&restaurant){await workspace();startPoll()}else if(view==='menu'){guest=null;render();await loadGuest();render();api('view/'+encodeURIComponent(guest.slug),'POST',{}).catch(()=>{});startPoll()}}catch(e){loadError=e.message;render()}};
-function startPoll(){clearInterval(pollTimer);pollTimer=setInterval(async()=>{if(busy||(document.hidden&&!(view==='dashboard'&&tab==='service'&&typeof notificationsEnabled!=='undefined'&&notificationsEnabled)))return;try{if(view==='dashboard'&&restaurant&&['service','overview'].includes(tab)&&!document.querySelector('.modal-bg')){await workspace()}else if(view==='menu'&&guest){await loadGuest();render()} }catch(e){boardError=e.message;if(view==='dashboard'&&tab==='service')render()}},4000)}
+function startPoll(){clearInterval(pollTimer);pollTimer=setInterval(async()=>{if(busy||(document.hidden&&!(view==='dashboard'&&tab==='service'&&typeof notificationsEnabled!=='undefined'&&notificationsEnabled)))return;try{if(view==='dashboard'&&restaurant&&['service','overview'].includes(tab)&&!document.querySelector('.modal-bg')){await workspace()}else if(view==='menu'&&guest&&!pendingGuestRequests.size){await loadGuest();render()} }catch(e){boardError=e.message;if(view==='dashboard'&&tab==='service')render()}},4000)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ready){if(view==='dashboard'&&restaurant)workspace().catch(e=>toast(e.message));if(view==='menu'&&guest)loadGuest().then(render).catch(e=>toast(e.message))}});
 go=function(v){if(location.hash==='#'+v)route();else location.hash=v};
 function openGuest(t){if(!restaurant)return;const url=new URL('/',location.origin);url.searchParams.set('r',restaurant.slug);if(t)url.searchParams.set('t',t);url.hash='menu';location.assign(url.href)}
@@ -53,8 +55,28 @@ render=function(){let content='';if(!ready)content='<div class="wrap section"><h
 function demo(){const before=state;state={items:seed,calls:[],venue:'The Greenhouse',currency:'EUR',plan:'Free'};const html=originalMenu().replace('Illustrative menu · Review allergens with the restaurant before ordering.','Example menu — not a real restaurant. All dishes and prices are illustrative.').replace("tab='service';go('dashboard')","onboard()").replace('Open staff demo to pick up your request →','Create your own restaurant →').replace('Powered by Smart QR · Interactive preview','Powered by Smart QR · Example menu');state=before;return html}
 onboard=function(){if(!session)return modal(`<span class="eyebrow">Your restaurant, online</span><h2>Start with a secure account.</h2><p class="muted">Sign in with ChatGPT to create and manage your restaurant. Your menu is stored securely on the server, separate from other restaurants.</p><a href="/signin-with-chatgpt?return_to=%2F%23dashboard" target="_top" class="btn primary">Continue with ChatGPT →</a><p class="fine">No card required. A 14-day Service trial begins when you create your restaurant.</p>`);if(restaurant){closeModal();return go('dashboard')}modal(`<span class="eyebrow">Make yourself at home</span><h2>Create your restaurant.</h2><p class="muted">Your menu starts as a private draft. Publish it when it is ready.</p><form onsubmit="start(event)"><label>Restaurant name<input name="name" maxlength="80" placeholder="e.g. The Greenhouse" required></label><button class="btn primary" id="create-btn">Create restaurant →</button></form>`)};
 start=async function(e){e.preventDefault();if(busy)return;busy=true;const btn=e.target.querySelector('button');btn.disabled=true;btn.textContent='Creating…';try{const result=await api('restaurant','POST',{name:String(new FormData(e.target).get('name')||'')});applyRestaurant(result.restaurant);closeModal();tab='menu';go('dashboard');await workspace();toast('Your restaurant is ready. Add products, then publish your menu.')}catch(err){toast(err.message);btn.disabled=false;btn.textContent='Create restaurant →'}finally{busy=false}};
-choose=function(plan){if(!session||!restaurant)return onboard();if(plan==='Free')return go('dashboard');modal(`<h2>${esc(plan)}</h2><p class="muted">Billing in ${billingCurrency.toUpperCase()}.</p><p class="muted">${annual?'Yearly billing: pay for 10 months, use 12.':'Monthly billing. Cancel through the billing portal.'}</p>${!billingReady?'<p class="muted">Paid subscriptions are not activated yet. You can use the Service trial now, then continue with your free menu.</p>':`<button class="btn primary" onclick="checkout('${plan}')">Continue to secure checkout →</button>`}<p class="fine">Card processing is handled by Stripe. Payment is only taken after you confirm in checkout.</p>`)};
-async function checkout(plan){try{const r=await api('billing/checkout','POST',{plan,interval:annual?'year':'month',currency:billingCurrency});location.assign(r.url)}catch(e){toast(e.message)}}
+choose=function(plan){
+  if(!session||!restaurant)return onboard();
+  if(plan==='Free')return go('dashboard');
+  if(restaurant.paid)return modal(`<h2>Manage your subscription</h2><p class="muted">Open Stripe to view available plan changes for this location.</p><button class="btn primary" onclick="portal()">Manage subscription</button>`);
+  const interval=annual?'year':'month',currency=billingCurrency;
+  modal(`<h2>${esc(plan)} for ${esc(restaurant.name)}</h2><p class="muted">${currency.toUpperCase()} · ${interval==='year'?'Yearly billing':'Monthly billing'}</p>${billingReady
+    ?billingProfileHtml(`saveBillingAndCheckout(event,'${plan}','${interval}','${currency}')`,'Save company details and continue to Stripe')
+    :'<p class="muted">Paid subscriptions are currently unavailable. You can use the Service trial and continue with your free menu.</p>'}`);
+};
+async function saveBillingAndCheckout(event,plan,interval,currency){
+  event.preventDefault();
+  const form=event.currentTarget, button=form.querySelector('button[type="submit"]');
+  button.disabled=true;
+  try{
+    await storeBilling(form);
+    const result=await api('billing/checkout','POST',{plan,interval,currency});
+    location.assign(result.url);
+  }catch(e){
+    toast(e.message);
+    button.disabled=false;
+  }
+}
 async function portal(){try{const r=await api('billing/portal','POST',{});location.assign(r.url)}catch(e){toast(e.message)}}
 function dashboard(){if(!session)return `<div class="wrap section"><span class="eyebrow">Restaurant workspace</span><h2>Your menu deserves its own home.</h2><p class="lead">Sign in to create your restaurant, publish your menu and manage table requests.</p><a class="btn primary" href="/signin-with-chatgpt?return_to=%2F%23dashboard" target="_top">Continue with ChatGPT →</a></div>`;if(!restaurant)return `<div class="wrap section"><span class="eyebrow">Welcome to Smart QR</span><h2>Let's create your first restaurant.</h2><p class="muted">Signed in as ${esc(session.email)}. Start with an empty menu and a 14-day Service trial.</p><button class="btn primary" onclick="onboard()">Create restaurant →</button></div>`;
 const pending=state.calls.filter(c=>c.status!=='done').sort((a,b)=>a.at-b.at),trialDays=Math.max(0,Math.ceil((restaurant.trialEnd-Date.now())/86400000));return `<div class="wrap app"><aside class="sidebar"><div class="venue"><span class="dot"></span>${esc(state.venue)}<p class="fine">${esc(state.plan)}${restaurant.trial?' trial · '+trialDays+' days left':''}</p></div>${[['overview','◫','Overview'],['insights','↗','Service pulse'],['menu','☷','Menu editor'],['service','♧','Service board'],['qr','▦','Tables & QR'],['billing','◇','Subscription'],...(session?.isAdmin?[['enquiries','✉','Enquiries']]:[]),['settings','⚙','Settings']].map(t=>`<button class="${tab===t[0]?'active':''}" onclick="tab='${t[0]}';render()">${t[1]} &nbsp; ${t[2]}${t[0]==='service'&&pending.length?' ('+pending.length+')':''}</button>`).join('')}</aside><main class="workspace"><div class="topline"><div><span class="eyebrow">${restaurant.published?'Published menu':'Private draft'} · ${esc(state.plan)}${restaurant.trial?' trial':''}</span><h1>${{overview:'A clear view of your day.',insights:'A better service starts with a clear view.',menu:'Make the menu your own.',service:'Every guest, taken care of.',qr:'Share your menu & QR codes',settings:'The details that make it yours.',billing:'A plan that fits your place.',enquiries:'Conversations start here.'}[tab]}</h1></div><div><button class="btn small" onclick="previewGuest()">${restaurant.published?'Open guest menu ↗':'Preview menu'}</button> ${restaurant.published?`<button class="btn primary small" onclick="showMenuCodes()">Get QR code</button>`:`<button class="btn primary small" onclick="publishMenu()">Publish menu →</button>`}</div></div>${restaurant.trial?`<p class="fine">Service trial: ${trialDays} days remaining. Afterwards, your free menu supports up to 30 products. No automatic charge.</p>`:''}${tab==='overview'?overviewHtml(pending):tab==='insights'?insightsHtml():tab==='menu'?editorHtml():tab==='service'?serviceHtml(pending):tab==='qr'?qrHtml():tab==='billing'?billingHtml():tab==='enquiries'?enquiriesHtml():settingsHtml()}</main></div>`}
@@ -98,7 +120,21 @@ function qrHtml(){
   return tableConfigHtml()+`<section class="card" style="margin-bottom:20px"><h2>Your menu QR code</h2><p class="muted">Print this code for your counter or window. Guests point their phone camera at it and tap the link to open the menu. They can choose their language at the top. No app or account is required.</p><img src="${esc(qrURL)}" width="180" height="180" alt="Scannable QR code for your public menu"><div class="actions"><a class="btn primary" href="${esc(qrURL)}" download="smart-qr-menu.svg">Download menu QR ↓</a><a class="btn" href="${esc(menuURL())}" target="_blank" rel="noopener">Open guest menu ↗</a><button class="btn" onclick="copyLink()">Copy menu link</button><button class="btn" onclick="openPrintDownload('qr')">Download printable QR card</button></div></section>
   <h2>QR codes by table</h2><p class="muted">Print each code for its matching table. With Service enabled, waiter and bill requests from a table go to your Service board.</p><div class="qrgrid">${tables.map(t=>`<div class="card"><h3>${esc(t.label||'Table '+t.number)}</h3><p class="fine">${[t.seats?t.seats+' seats':'',t.area==='inside'?'Inside':t.area==='outside'?'Outside':''].filter(Boolean).join(' · ')}</p><button class="btn small" onclick="editTableDetails('${t.id}')">Edit table</button><img src="${qrURL}&amp;t=${esc(t.token)}" alt="QR for table ${t.number}" loading="lazy"><p class="fine">${t.enabled?'Active':'Disabled'}</p>${t.enabled?`<a class="btn small" href="${qrURL}&amp;t=${esc(t.token)}" download="smart-qr-table-${t.number}.svg">Download table QR ↓</a><p><a class="btn small" href="${esc(menuURL(t.token))}" target="_blank" rel="noopener">Open table menu ↗</a> <button class="btn small" onclick="openPrintDownload('qr','${esc(t.token)}')">Printable QR card</button></p>`:''}<button class="btn small" onclick="tableAction('${t.id}',${!t.enabled})">${t.enabled?'Disable':'Enable'}</button> <button class="btn small" onclick="rotateTable('${t.id}')">Replace code</button></div>`).join('')}</div><p class="fine"><button class="btn small" onclick="publishMenu()">Unpublish menu</button></p>`;
 }
-function billingHtml(){if(invoiceList===null&&!invoiceLoading&&!invoiceError)loadInvoices();return `<div class="card"><h2>${esc(restaurant.plan)}${restaurant.trial?' trial':''}</h2><p class="muted">${restaurant.trial?'Your trial ends '+new Date(restaurant.trialEnd).toLocaleDateString()+'. No card is on file and no automatic charge will occur.':restaurant.paid?'Your subscription is managed securely by Stripe.':'Your basic digital menu is free, with up to 30 products.'}</p>${!billingReady?'<p class="muted">Paid subscriptions are not activated yet. The restaurant workspace and free menu are available.</p>':''}<div class="actions"><button class="btn primary" onclick="choose('Menu Pro')">Menu Pro · ${billingCurrency==='gbp'?'£':'€'}12/month</button><button class="btn" onclick="choose('Service')">Service · ${billingCurrency==='gbp'?'£':'€'}29/month</button></div>${restaurant.subscriptionStatus?'<button class="btn" onclick="portal()">Manage / cancel subscription ↗</button>':''}<p class="fine">Yearly billing is available from the pricing page. Order payments are not included in this release.</p></div>${billingProfileHtml()}${invoicesHtml()}`}
+function billingHtml(){
+  if(invoiceList===null&&!invoiceLoading&&!invoiceError)loadInvoices();
+  const symbol=billingCurrency==='gbp'?'£':'€';
+  const price=amount=>symbol+amount*(annual?10:1)+(annual?'/year':'/month');
+  return `<div class="card"><h2>${esc(restaurant.plan)}${restaurant.trial?' trial':''}</h2>
+    <p class="muted">${restaurant.trial?'Your trial ends '+new Date(restaurant.trialEnd).toLocaleDateString()+'. No automatic charge will occur.':restaurant.paid?'Manage the subscription for this location in Stripe.':'Your basic digital menu is free, with up to 30 products.'}</p>
+    ${!billingReady?'<p class="muted">Paid subscriptions are currently unavailable.</p>':restaurant.subscriptionStatus&&restaurant.subscriptionStatus!=='canceled'
+      ?'<button class="btn primary" onclick="portal()">Manage subscription</button>'
+      :`<div class="formgrid">
+        <label>Billing currency<select onchange="billingCurrency=this.value;render()"><option value="gbp" ${billingCurrency==='gbp'?'selected':''}>GBP (£)</option><option value="eur" ${billingCurrency==='eur'?'selected':''}>EUR (€)</option></select></label>
+        <label>Billing period<select onchange="annual=this.value==='year';render()"><option value="month" ${!annual?'selected':''}>Monthly</option><option value="year" ${annual?'selected':''}>Yearly</option></select></label>
+      </div><div class="actions"><button class="btn primary" onclick="choose('Menu Pro')">Menu Pro · ${price(12)}</button><button class="btn" onclick="choose('Service')">Service · ${price(29)}</button></div>`}
+    <p><a href="/#help?topic=billing">Subscription and invoice guide</a></p>
+  </div>${billingProfileHtml()}${invoicesHtml()}`;
+}
 function settingsHtml(){return `<div class="card"><form onsubmit="settings(event)"><label>Restaurant name<input id="venue" required maxlength="80" value="${esc(state.venue)}"></label><label>Original menu language<select id="original-language">${Object.entries(LOCALES).map(([code,l])=>`<option value="${code}" ${(restaurant.originalLanguage||'en')===code?'selected':''}>${l[0]}</option>`).join('')}</select></label><p class="fine">This is the language of your original product text. Translations are entered separately in the product editor.</p><label>Menu currency<select id="currency">${Object.entries({EUR:'€',GBP:'£',RON:'lei',USD:'$',SEK:'kr',PLN:'zł',DKK:'kr',NOK:'kr',CZK:'Kč',HUF:'Ft'}).map(([code,symbol])=>`<option value="${code}" ${state.currency===code?'selected':''}>${code} — ${symbol}</option>`).join('')}</select></label><p class="fine">Changing currency changes the display symbol; it does not convert prices.</p><button class="btn primary">Save settings</button></form></div><div class="card" style="margin-top:20px"><h3>Your account</h3><p class="muted">${esc(session.email)}</p><a class="btn small" href="/api/export" download>Export restaurant data ↓</a> <a class="btn small" href="/signout-with-chatgpt?return_to=%2F" target="_top">Sign out</a></div>`}
 async function persist(changes={}){if(busy)throw Error('Another save is in progress. Please wait.');busy=true;try{const result=await api('restaurant','PUT',{name:state.venue,currency:state.currency,items:state.items,published:restaurant.published,originalLanguage:restaurant.originalLanguage||'en',revision:restaurant.revision,...changes});applyRestaurant(result.restaurant);return result.restaurant}finally{busy=false}}
 save=function(){return persist()};
@@ -268,16 +304,28 @@ async function saveImportDraft(event){
 
 enableSound=function(){try{audio=new(window.AudioContext||window.webkitAudioContext)();audio.resume();soundOn=true;beep();render();toast('Sound enabled. Keep this page open and the tablet awake.')}catch(e){toast('Sound is not supported on this browser.')}};
 advance=async function(id){try{const c=state.calls.find(x=>x.id===id);await api('request/'+id,'PATCH',{status:c.status==='new'?'taken':'done'});await workspace()}catch(e){toast(e.message);workspace().catch(()=>{})}};
-request=async function(type,button){if(view==='demo')return toast('Example only. A real table QR delivers this request to your restaurant.');if(!guest?.table)return toast('Scan the QR on your table to request service.');try{
-  if(button)button.disabled=true;
-  const items=type==='OrderReady'?[...guestOrder].map(([key,quantity])=>({id:key.split('|')[0],quantity,...configuredGuestLines.get(key)})):undefined;
-  const r=await api('request','POST',{token:guest.table.token,type,items});
-  if(type==='OrderReady'&&!r.alreadyOpen){guestOrder.clear();configuredGuestLines.clear()}
-  if(r.request&&!guestCalls.some(call=>call.id===r.request.id))guestCalls.push({...r.request,type});
+request=async function(type){
+  if(view==='demo')return toast('Example only. A real table QR delivers this request to your restaurant.');
+  const token=guest?.table?.token;
+  if(!token)return toast('Scan the QR on your table to request service.');
+  if(pendingGuestRequests.has(type))return;
+  pendingGuestRequests.add(type);
+  guestRequestRevision++;
   render();
-  await loadGuest();render();
-  toast(r.alreadyOpen?'Your request is already waiting.':type==='OrderReady'?(orderLabels[publicLanguage]||orderLabels.en)[3]:'Request sent. Your restaurant team can now see it.');
-}catch(e){toast(e.message)}finally{if(button)button.disabled=false}};
+  try{
+    const items=type==='OrderReady'?[...guestOrder].map(([key,quantity])=>({id:key.split('|')[0],quantity,...configuredGuestLines.get(key)})):undefined;
+    const r=await api('request','POST',{token,type,items});
+    if(view!=='menu'||guest?.table?.token!==token)return;
+    if(type==='OrderReady'&&!r.alreadyOpen){guestOrder.clear();configuredGuestLines.clear()}
+    if(r.request&&!guestCalls.some(call=>call.id===r.request.id))guestCalls.push({...r.request,type});
+    toast(r.alreadyOpen?'Your request is already waiting.':type==='OrderReady'?(orderLabels[publicLanguage]||orderLabels.en)[3]:'Request sent. Your restaurant team can now see it.');
+  }catch(e){
+    if(view==='menu'&&guest?.table?.token===token)toast(e.message);
+  }finally{
+    pendingGuestRequests.delete(type);
+    if(view==='menu')render();
+  }
+};
 function changeGuestLanguage(language){
   if(!Object.hasOwn(LOCALES,language))return;
   publicLanguage=language;
@@ -301,7 +349,7 @@ function guestDishQuantity(dish,name,labels){
 function guestOrderAction(labels){
   const open=guestCalls.some(c=>c.type==='OrderReady');
   const total=[...guestOrder.values()].reduce((sum,quantity)=>sum+quantity,0);
-  return `<section class="card" style="position:sticky;bottom:8px;z-index:2;padding:12px;margin-top:12px"><p class="fine">${esc(labels[1])}</p><button class="btn primary" ${open||!total?'disabled':''} onclick="request('OrderReady',this)">${esc(open?labels[3]:total?labels[0]+' ('+total+')':labels[2])}</button></section>`;
+  return `<section class="card" style="position:sticky;bottom:8px;z-index:2;padding:12px;margin-top:12px"><p class="fine">${esc(labels[1])}</p><button class="btn primary" ${open||!total||pendingGuestRequests.has('OrderReady')?'disabled':''} onclick="request('OrderReady')">${esc(open?labels[3]:total?labels[0]+' ('+total+')':labels[2])}</button></section>`;
 }
 function liveMenu(){
   return '<div class="wrap">'+renderRestaurantMenu(guest,publicLanguage)+'</div>';
@@ -352,7 +400,7 @@ function renderRestaurantMenu(menu,language,{preview=false}={}){
         <label for="guest-menu-language">Menu language<select id="guest-menu-language" onchange="changeGuestLanguage(this.value)">${Object.entries(LOCALES).map(([code,l])=>`<option value="${code}" ${lang===code?'selected':''}>${l[0]}${code===base?' · Original':''}</option>`).join('')}</select></label>
         ${canPrepare?`<div class="servicebar">${['Waiter','Bill'].map((type,i)=>{
           const call=guestCalls.find(x=>x.type===type);
-          return `<button class="btn ${i?'':'primary'}" ${call?'disabled':''} onclick="request('${type}')">${call?'✓ '+(call.status==='taken'?labels[10]:labels[9]):labels[i+1]}</button>`;
+          return `<button class="btn ${i?'':'primary'}" ${call||pendingGuestRequests.has(type)?'disabled':''} onclick="request('${type}')">${call?'✓ '+(call.status==='taken'?labels[10]:labels[9]):labels[i+1]}</button>`;
         }).join('')}</div>`:''}
       </div>`}
       <p class="qr-menu-note">${labels[8]} ${lang!==base?labels[12]:''}</p>
@@ -372,7 +420,18 @@ function rotateTable(id){modal(`<h2>Replace this table code?</h2><p class="muted
 async function confirmRotate(id){try{await api('table/'+id,'PATCH',{rotate:true});closeModal();await workspace();toast('New table code created. Download and print it.')}catch(e){toast(e.message)}}
 (async()=>{ready=true;view=location.hash.slice(1).split('?')[0]||'home';render();try{await loadSession();await route();const status=new URLSearchParams(location.search).get('billing');if(status==='success')toast('Checkout completed. Your subscription updates after Stripe confirmation.')}catch(e){ready=true;loadError=e.message;render()}})();
 
-function billingProfileHtml(){const b=restaurant.billing||{};return `<div class="card" style="margin-top:20px"><h3>Company & invoice details</h3><p class="muted">These details are used for your Smart QR subscription invoices. VAT IDs are collected separately in secure Stripe Checkout.</p><form onsubmit="saveBilling(event)"><label>Legal company name<input name="company" value="${esc(b.company||'')}" maxlength="120" required></label><label>Registered billing address<input name="address" value="${esc(b.address||'')}" maxlength="200" required></label><div class="formgrid"><label>City<input name="city" value="${esc(b.city||'')}" maxlength="80" required></label><label>Postal code<input name="postalCode" value="${esc(b.postalCode||'')}" maxlength="20" required></label></div><div class="formgrid"><label>Country code (GB, RO, DE...)<input name="country" value="${esc(b.country||'')}" maxlength="2" pattern="[A-Za-z]{2}" required></label><label>Company registration / local tax reference (optional)<input name="registration" value="${esc(b.registration||'')}" maxlength="140"></label></div><button class="btn primary">Save invoice details</button></form></div>`}
-async function saveBilling(e){e.preventDefault();try{const data=Object.fromEntries(new FormData(e.target));const result=await api('billing/profile','PUT',data);restaurant.billing=result.billing;toast('Invoice details saved. Changes apply to future invoices.')}catch(e){toast(e.message)}}
+function billingProfileHtml(submit='saveBilling(event)',label='Save invoice details'){const b=restaurant.billing||{};return `<div class="card" style="margin-top:20px"><h3>Company & invoice details</h3><p class="muted">These details are used for your Smart QR subscription invoices. VAT IDs are collected separately in secure Stripe Checkout.</p><form onsubmit="${submit}"><label>Legal company name<input name="company" value="${esc(b.company||'')}" maxlength="120" required></label><label>Registered billing address<input name="address" value="${esc(b.address||'')}" maxlength="200" required></label><div class="formgrid"><label>City<input name="city" value="${esc(b.city||'')}" maxlength="80" required></label><label>Postal code<input name="postalCode" value="${esc(b.postalCode||'')}" maxlength="20" required></label></div><div class="formgrid"><label>Country code (GB, RO, DE...)<input name="country" value="${esc(b.country||'')}" maxlength="2" pattern="[A-Za-z]{2}" required></label><label>Company registration / local tax reference (optional)<input name="registration" value="${esc(b.registration||'')}" maxlength="140"></label></div><button type="submit" class="btn primary">${label}</button></form></div>`}
+async function storeBilling(form){
+  const data=Object.fromEntries(new FormData(form));
+  const result=await api('billing/profile','PUT',data);
+  restaurant.billing=result.billing;
+}
+async function saveBilling(e){
+  e.preventDefault();
+  try{
+    await storeBilling(e.currentTarget);
+    toast('Invoice details saved.');
+  }catch(error){toast(error.message)}
+}
 async function loadInvoices(){invoiceLoading=true;try{invoiceList=(await api('billing/invoices')).invoices;invoiceError=''}catch(e){invoiceError=e.message}finally{invoiceLoading=false;if(view==='dashboard'&&tab==='billing')render()}}
 function invoicesHtml(){return `<div class="card" style="margin-top:20px;overflow:auto"><h3>Subscription invoices</h3>${invoiceError?`<p class="muted">${esc(invoiceError)}</p><button class="btn small" onclick="invoiceError='';loadInvoices()">Retry</button>`:invoiceLoading?'<p class="muted">Loading invoices…</p>':!invoiceList?.length?'<p class="muted">No invoices have been issued yet. Subscription invoices will appear here once billing is activated.</p>':`<table class="table"><thead><tr><th>Invoice</th><th>Date</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>${invoiceList.map(i=>`<tr><td>${esc(i.number||i.id)}</td><td>${new Date(i.created*1000).toLocaleDateString()}</td><td>${new Intl.NumberFormat('en-GB',{style:'currency',currency:i.currency}).format(i.total/100)}</td><td>${esc(i.status||'')}</td><td>${i.pdf?`<a class="btn small" target="_blank" rel="noopener" href="${esc(i.pdf)}">PDF ↓</a>`:''} ${i.url?`<a class="btn small" target="_blank" rel="noopener" href="${esc(i.url)}">View ↗</a>`:''}</td></tr>`).join('')}</tbody></table>`}</div>`}

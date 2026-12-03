@@ -92,7 +92,7 @@ function workflowWalkthrough(kind){
     <div class="actions"><button type="button" class="btn" data-walk-toggle onclick="toggleWalkthrough(this)">Pause</button><button type="button" class="btn" onclick="replayWalkthrough(this)">Replay</button>
     <button type="button" class="btn" data-walk-prev onclick="stepWalkthrough(this,-1)" disabled>Previous</button>
     <button type="button" class="btn" data-walk-next onclick="stepWalkthrough(this,1)">Next</button>
-    <a class="btn" href="${restaurant?'/#help?topic=service':'/#platform-guide?topic=profiles'}">Open setup guide</a></div>
+    <a class="btn" href="${restaurant?'/#help?topic=launch':'/#platform-guide?topic=profiles'}">${restaurant?'Set up your restaurant':'Open setup guide'}</a></div>
     <details class="workflow-transcript"><summary>Read all steps</summary><ol>${steps.map(([title,copy])=>`<li><strong>${title}</strong><p>${copy}</p></li>`).join('')}</ol></details>
   </main>`;
 }

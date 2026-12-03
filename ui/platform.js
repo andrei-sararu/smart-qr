@@ -94,7 +94,7 @@ const platformProductCards=[
 ];
 function platformProducts(){
   return `<main class="wrap cotiso-workspace"><h1>Cotiso QR products</h1><p>Choose the tools for your asset, customer touchpoint or restaurant.</p><div class="cotiso-cases">
-    ${platformProductCards.map(([title,description,key])=>`<article><h2>${title}</h2><p>${description}</p><div class="actions"><a class="btn small" href="${key==='hospitality'?'/#help?topic=locations':'/#platform-guide?topic='+key}">View guide</a>${key==='hospitality'?'<a class="btn small" href="/#products">Hospitality products</a>':''}<a class="btn small" href="${key==='hospitality'?'/#demo':'/#platform-demo'}">Try demo</a></div></article>`).join('')}</div>
+    ${platformProductCards.map(([title,description,key])=>`<article><h2>${title}</h2><p>${description}</p><div class="actions"><a class="btn small" href="${key==='hospitality'?'/#help?topic=launch':'/#platform-guide?topic='+key}">View guide</a>${key==='hospitality'?'<a class="btn small" href="/#products">Hospitality products</a>':''}<a class="btn small" href="${key==='hospitality'?'/#demo':'/#platform-demo'}">Try demo</a></div></article>`).join('')}</div>
     <a class="btn primary" href="/#platform">Open workspace</a></main>`;
 }
 const platformGuideTopics={
